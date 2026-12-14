@@ -1,26 +1,47 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #faf4ec;
+  --foreground: #1c1917;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --font-sans: var(--font-sans-ui), system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-serif-postal), Georgia, Cambria, serif;
 }
 
 body {
-  background: var(--background);
+  background-color: var(--background);
+  background-image:
+    radial-gradient(circle at 12% 10%, rgba(180, 83, 9, 0.08), transparent 36%),
+    radial-gradient(circle at 88% 12%, rgba(20, 83, 45, 0.08), transparent 34%),
+    radial-gradient(circle at 50% 92%, rgba(153, 27, 27, 0.06), transparent 40%);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+}
+
+.borde-correo-aereo {
+  background: repeating-linear-gradient(
+    -45deg,
+    #991b1b 0px,
+    #991b1b 14px,
+    #fdf8f2 14px,
+    #fdf8f2 24px,
+    #14532d 24px,
+    #14532d 38px,
+    #fdf8f2 38px,
+    #fdf8f2 48px
+  );
+}
+
+.papel-postal {
+  background-color: #fffdf9;
+  background-image: linear-gradient(
+    to bottom,
+    rgba(217, 119, 6, 0.03) 0%,
+    rgba(255, 253, 249, 0.9) 25%,
+    rgba(250, 244, 236, 0.55) 100%
+  );
 }
