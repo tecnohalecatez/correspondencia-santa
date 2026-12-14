@@ -1,0 +1,189 @@
+# La Correspondencia de Santa — Especificación Técnica (`SPEC.md`)
+
+## 1. Objetivo
+
+**La Correspondencia de Santa** es una aplicación web interactiva con temática navideña que permite a cualquier usuario escribir una carta dirigida a Santa Claus, enviarla al Polo Norte y recibir de inmediato una postal personalizada de respuesta, además de consultar las cartas enviadas recientemente.
+
+El proyecto está construido con una arquitectura limpia y desacoplada sobre **Next.js (App Router)**, preparado desde el inicio para ejecutarse en contenedor Docker sobre **Google Cloud Run** y pensado para evolucionar fácilmente hacia respuestas generadas por IA y persistencia en base de datos.
+
+---
+
+## 2. Stack técnico
+
+| Capa | Tecnología / Configuración | Versión / Detalle |
+| --- | --- | --- |
+| Framework web | Next.js (App Router + Turbopack) | `16.5.1` (`output: "standalone"`, `cacheComponents: true`, `partialPrefetching: true`) |
+| Biblioteca UI | React / React DOM | `19.3.1` |
+| Lenguaje | TypeScript | `^5` (modo estricto) |
+| Estilos | Tailwind CSS | `4.3.3` con `@tailwindcss/turbopack` |
+| Tipografías | `next/font/google` | `Plus Jakarta Sans` (interfaz) y `Lora` (encabezados y postal) |
+| Iconografía | SVG propios | Componentes en `src/components/IconosNavidenos.tsx` (sin librerías externas de iconos) |
+| Backend / API | Next.js Route Handlers | `src/app/api/carta/route.ts` (`GET` y `POST`) |
+| Contenedor / Runtime | Docker multi-etapa + Node.js | `node:22-alpine`, usuario `nextjs`, escucha en `0.0.0.0:8080` |
+| Calidad de código | ESLint (`eslint-config-next`) | `eslint ^10`, `eslint-config-next 16.5.1` |
+
+---
+
+## 3. Funcionalidades
+
+La interfaz principal (`src/app/page.tsx` → `CorrespondenciaApp`) presenta un diseño responsivo en **dos paneles** (dos columnas en escritorio y apilados en móvil) con estética navideña cálida de alto contraste.
+
+### 3.1 Formulario de envío (`FormularioCarta`)
+- **Tres campos obligatorios:**
+  - **Tu nombre** (`input[type="text"]`)
+  - **Tu ciudad** (`input[type="text"]`)
+  - **Tu carta para Santa** (`textarea` con límite máximo de `500` caracteres definido por `MAX_CARTA_CARACTERES`)
+- **Contador de caracteres en tiempo real:** muestra `{carta.length} / 500` y resalta en tono ámbar cuando quedan 50 caracteres o menos.
+- **Chips de sugerencias rápidas:** 4 botones (`"Pedir un deseo especial"`, `"Contar cómo fue mi año"`, `"Saludar a Rodolfo y los elfos"`, `"Agradecer la Navidad"`) que insertan o complementan texto en la carta respetando el límite de 500 caracteres.
+- **Validación y envío:** valida en cliente y servidor que ninguno de los 3 campos esté vacío ni supere los 500 caracteres, mostrando alertas claras en español y deshabilitando los controles mientras se procesa la solicitud con el botón **"Enviar carta al Polo Norte"**.
+
+### 3.2 Postal de Santa (`BuzonPostal` — pestaña `"Postal de Santa"`)
+- **Estado inicial:** tarjeta de bienvenida invitando a enviar la primera carta.
+- **Estado de carga:** al enviar una carta, muestra el mensaje **"Los elfos están entregando tu carta..."** con un copo de nieve animado durante la petición (con una pausa mínima de `650 ms` para garantizar visibilidad del estado de entrega).
+- **Vista de postal física:** despliega la respuesta de Santa con borde de correo aéreo, etiqueta `Correo Aéreo • Polo Norte`, destinatario (`nombre — ciudad`), fecha de matasellos, sello de lacre rojo (`SelloLacreSanta`), estampilla del Polo Norte (`EstampillaPoloNorte`), el mensaje completo de Santa en tipografía serif y un recuadro inferior con la carta original enviada.
+
+### 3.3 Cartas recientes (`BuzonPostal` — pestaña `"Cartas recientes"`)
+- **Carga inicial y actualización:** al montar la aplicación consulta `GET /api/carta`, actualiza la lista inmediatamente tras cada envío exitoso y ofrece un botón **"Actualizar"** para consultar de nuevo el servidor.
+- **Contador en pestaña:** muestra la cantidad actual de cartas almacenadas en memoria.
+- **Inspección rápida:** cada tarjeta lista remitente, ciudad, fecha/hora formateada en español (`es-ES`), extracto de la carta y un botón **"Ver postal"** para abrir su respuesta en la pestaña `"Postal de Santa"`.
+
+### 3.4 Ambiente visual y nieve en el fondo (`NieveFondo`)
+- **Animación sutil y no intrusiva:** el fondo muestra copos de nieve vectoriales en azul escarcha suave (`#6b9ec2`) cayendo suavemente mediante animación CSS pura (`translate3d` y `opacity`), ubicados en una capa fija no interactiva (`pointer-events-none fixed inset-0 z-0`).
+- **Legibilidad garantizada:** todo el contenido principal (`CorrespondenciaApp`) se renderiza en `relative z-10`, manteniendo las tarjetas opacas del formulario y del buzón por encima de los copos para no interferir con la lectura ni el contraste del texto.
+- **Rendimiento en celular y accesibilidad:** se emplea un conjunto fijo y liviano de copos (42 en escritorio y 20 visibles en móvil mediante `hidden sm:block`), sin bucles JavaScript ni `<canvas>`, y se respeta `@media (prefers-reduced-motion: reduce)` deteniendo el movimiento (dejando copos estáticos suaves) cuando el usuario prefiere movimiento reducido.
+
+---
+
+## 4. Estructura de archivos
+
+```text
+correspondencia-santa/
+├── .dockerignore                  # Excluye node_modules, .next, .git, .env*, etc. de la imagen Docker
+├── .gcloudignore                  # Excluye archivos locales innecesarios al desplegar con gcloud
+├── .gitignore                     # Ignora dependencias, artefactos de build y archivos .env*
+├── Dockerfile                     # Build multi-etapa para Cloud Run (0.0.0.0:8080)
+├── SPEC.md                        # Especificación técnica del proyecto
+├── eslint.config.mjs              # Configuración ESLint (ignora .next, build y metadatos ._*)
+├── next.config.ts                 # Config Next.js (output: "standalone", cacheComponents, workerThreads)
+├── package.json                   # Scripts y dependencias del proyecto
+├── tsconfig.json                  # Configuración TypeScript con alias @/* -> ./src/*
+├── public/                        # Activos estáticos servidos por Next.js standalone
+└── src/
+    ├── app/
+    │   ├── api/
+    │   │   └── carta/
+    │   │       └── route.ts       # Endpoints GET y POST /api/carta
+    │   ├── favicon.ico
+    │   ├── globals.css            # Estilos globales Tailwind v4, correo aéreo, papel postal y @keyframes de nieve
+    │   ├── layout.tsx             # Layout raíz (lang="es", fuentes Lora y Plus Jakarta Sans)
+    │   └── page.tsx               # Página principal que renderiza CorrespondenciaApp
+    ├── components/
+    │   ├── BuzonPostal.tsx        # Panel derecho con pestañas "Postal de Santa" y "Cartas recientes"
+    │   ├── CorrespondenciaApp.tsx # Orquestación de estado, envío a API, recarga de historial y capa de nieve
+    │   ├── FormularioCarta.tsx    # Panel izquierdo con formulario, chips rápidos y contador
+    │   ├── IconosNavidenos.tsx    # SVGs propios (lacre, estampilla, sobre, buzón, copo de nieve)
+    │   └── NieveFondo.tsx         # Animación sutil de nieve en el fondo optimizada para móvil y legibilidad
+    ├── lib/
+    │   ├── santa.ts               # generarRespuesta({ nombre, ciudad, carta }) con 5 plantillas en español
+    │   └── store.ts               # Almacén en memoria (globalThis.__cartasSantaStore, máx. 50 cartas)
+    └── types/
+        └── carta.ts               # Constante MAX_CARTA_CARACTERES y tipos SolicitudCarta / RegistroCarta
+```
+
+---
+
+## 5. Cómo correr en local
+
+### Requisitos previos
+- **Node.js 22** (o superior compatible) y **npm**.
+
+### Modo desarrollo
+```bash
+npm install
+npm run dev
+```
+La aplicación quedará disponible en `http://localhost:3000`.
+
+### Modo producción (`standalone`)
+Para probar exactamente el mismo artefacto que se ejecuta en Cloud Run:
+```bash
+npm run build
+cp -r public .next/standalone/
+cp -r .next/static .next/standalone/.next/
+PORT=8080 HOSTNAME=0.0.0.0 node .next/standalone/server.js
+```
+> Nota: Si el puerto `8080` está ocupado en tu máquina local, reemplaza `PORT=8080` por otro puerto disponible (por ejemplo `PORT=3000`). En `next.config.ts` está configurado `experimental.turbopackPluginRuntimeStrategy: "workerThreads"` para ejecutar PostCSS/Tailwind sin depender de sockets locales entre procesos hijo durante el build.
+
+### Comprobación de código
+```bash
+npm run lint
+npx tsc --noEmit
+```
+
+---
+
+## 6. Cómo desplegar en Cloud Run
+
+El proyecto incluye un `Dockerfile` multi-etapa (`deps` → `builder` → `runner`) basado en `node:22-alpine` que copia `.next/standalone`, `.next/static` y `public/`, ejecuta con el usuario no privilegiado `nextjs`, expone el puerto `8080` y arranca `node server.js` escuchando en `0.0.0.0:8080`.
+
+### Opción A: Despliegue directo desde el código fuente (recomendado)
+Con Google Cloud CLI (`gcloud`) autenticado y el proyecto configurado:
+```bash
+gcloud run deploy correspondencia-santa \
+  --source . \
+  --region us-central1 \
+  --port 8080 \
+  --allow-unauthenticated
+```
+`.gcloudignore` evitará subir `node_modules`, `.next`, `.git` y archivos `.env*`, manteniendo el `Dockerfile` disponible para Cloud Build.
+
+### Opción B: Construcción local de imagen y despliegue vía Artifact Registry
+```bash
+docker build -t REGION-docker.pkg.dev/PROJECT_ID/REPO/correspondencia-santa:latest .
+docker push REGION-docker.pkg.dev/PROJECT_ID/REPO/correspondencia-santa:latest
+
+gcloud run deploy correspondencia-santa \
+  --image REGION-docker.pkg.dev/PROJECT_ID/REPO/correspondencia-santa:latest \
+  --region REGION \
+  --port 8080 \
+  --allow-unauthenticated
+```
+
+---
+
+## 7. Decisiones tomadas
+
+1. **Respuestas prediseñadas desacopladas (`src/lib/santa.ts`):**
+   - La función `generarRespuesta({ nombre, ciudad, carta })` selecciona aleatoriamente una de 5 plantillas cálidas en español que incorporan el nombre, la ciudad, un resumen breve de la carta, agradecimiento y menciones a los elfos, a Rodolfo y al trineo.
+   - En `src/app/api/carta/route.ts` se invoca con `await generarRespuesta(...)` aunque hoy sea síncrona, de modo que pueda convertirse en `async` al integrar un modelo de IA sin cambiar la firma ni el resto del backend/frontend.
+
+2. **Almacenamiento en memoria (`src/lib/store.ts`):**
+   - Las cartas se almacenan en `globalThis.__cartasSantaStore` con un tope de `50` registros (`MAX_CARTAS_EN_MEMORIA`) ordenados del más reciente al más antiguo.
+   - Usar `globalThis` evita perder datos por recargas HMR en desarrollo local. Como contrapartida en Cloud Run, el historial es efímero por instancia y se reinicia al escalar a cero o redesplegar.
+
+3. **Compatibilidad dinámica con Next.js 16 `cacheComponents` (`src/app/api/carta/route.ts`):**
+   - Dado que Next.js 16 habilita `cacheComponents: true`, no se utiliza `export const dynamic = "force-dynamic"`. En su lugar, `GET /api/carta` invoca `await connection()` de `next/server` antes de leer la memoria y devuelve `Cache-Control: no-store`, garantizando que el endpoint sea dinámico (`ƒ`) y nunca devuelva una lista prerenderizada en build.
+
+4. **Límite único compartido (`src/types/carta.ts`):**
+   - `MAX_CARTA_CARACTERES = 500` se comparte entre la UI (`FormularioCarta`) y la validación del backend (`POST /api/carta`).
+
+5. **Iconografía SVG propia sin librerías externas:**
+   - Todos los adornos visuales (sello de lacre, estampilla, buzón, sobre y copo de nieve) están escritos en `src/components/IconosNavidenos.tsx`, reduciendo dependencias y tamaño de la imagen Docker.
+
+6. **Nieve de fondo en CSS puro (`src/components/NieveFondo.tsx` y `src/app/globals.css`):**
+   - Se eligió animación CSS declarativa con `transform: translate3d(...)` y `opacity` sobre un máximo de 42 nodos SVG ligeros (`20` en pantallas móviles) en tono azul escarcha `#6b9ec2` (para mantener visibilidad clara sobre el fondo pergamino `#faf4ec` sin saturar), frente a soluciones basadas en `<canvas>` o JavaScript por fotograma, evitando consumo innecesario de batería/CPU en celular, asegurando que los copos queden detrás (`z-0`) de las tarjetas (`z-10`) y deteniendo su desplazamiento ante `prefers-reduced-motion: reduce`.
+
+---
+
+## 8. Pendientes
+
+1. **Conectar un modelo de IA para que Santa responda:**
+   - Reemplazar la lógica de plantillas en `generarRespuesta` (`src/lib/santa.ts`) por una llamada `async` a un modelo generativo (por ejemplo, Gemini API) usando variables de entorno gestionadas en Secret Manager / Cloud Run.
+   - Mantener las plantillas actuales como respaldo (*fallback*) ante errores de red, límites de cuota o timeouts, y considerar moderación/filtrado de contenido de entrada y salida.
+
+2. **Guardar las cartas de forma permanente:**
+   - Sustituir `src/lib/store.ts` por una capa de persistencia externa (por ejemplo, **Cloud Firestore** o **Cloud SQL / PostgreSQL**) para compartir el buzón entre múltiples instancias de Cloud Run y conservar el historial entre reinicios.
+
+3. **Mejoras operativas y de calidad a futuro:**
+   - Añadir pruebas unitarias y de integración (por ejemplo para `generarRespuesta` y `/api/carta`) y pruebas E2E en navegador dentro de CI.
+   - Incorporar paginación en `GET /api/carta` y control de abuso/rate limiting en `POST /api/carta` cuando la aplicación esté expuesta públicamente.

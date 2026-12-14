@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { BuzonPostal, type PestanaBuzon } from "@/components/BuzonPostal";
 import { FormularioCarta } from "@/components/FormularioCarta";
 import { IconoCopoNieve } from "@/components/IconosNavidenos";
+import { NieveFondo } from "@/components/NieveFondo";
 import { MAX_CARTA_CARACTERES, type RegistroCarta } from "@/types/carta";
 
 function esperar(ms: number): Promise<void> {
@@ -159,8 +160,11 @@ export function CorrespondenciaApp() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
-      <header className="mb-8 text-center sm:mb-10">
+    <div className="relative flex flex-1 flex-col">
+      <NieveFondo />
+
+      <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
+        <header className="mb-8 text-center sm:mb-10">
         <div className="inline-flex items-center gap-2 rounded-full border border-[#d97706]/35 bg-[#fffbeb] px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-[#92400e] shadow-xs">
           <IconoCopoNieve className="h-4 w-4 text-[#b45309]" />
           <span>Temporada Navideña • Servicio Postal del Polo Norte</span>
@@ -213,6 +217,7 @@ export function CorrespondenciaApp() {
           con espíritu navideño
         </p>
       </footer>
+      </div>
     </div>
   );
 }
