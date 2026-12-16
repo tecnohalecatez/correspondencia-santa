@@ -1,6 +1,19 @@
+import { GoogleGenAI } from "@google/genai";
 import type { SolicitudCarta } from "@/types/carta";
 
 export type ParametrosRespuesta = SolicitudCarta;
+
+const MODELO_POR_DEFECTO = "gemini-4-hydrogen";
+const UBICACION_POR_DEFECTO = "us-central1";
+const TIMEOUT_VERTEX_MS = 12_000;
+
+const INSTRUCCION_SANTA = [
+  "Eres Santa Claus respondiendo desde el taller del Polo Norte a una carta enviada a tu buzón.",
+  "Responde siempre con un tono cálido, ingenioso y festivo, mencionando detalles encantadores como los elfos, Rodolfo o el trineo cuando sea natural.",
+  "Responde obligatoriamente en el mismo idioma en el que esté escrita la carta del remitente.",
+  "Dirígete al remitente por su nombre y haz una referencia natural a su ciudad.",
+  "Escribe exactamente en texto plano para una postal navideña (sin Markdown, sin asteriscos ni listas) y en un máximo de 3 párrafos.",
+].join(" ");
 
 type PlantillaSanta = (datos: {
   nombre: string;
@@ -78,14 +91,7 @@ Con cariño desde la Aldea de Santa,
 Santa Claus`,
 ];
 
-/**
- * Genera una respuesta cálida y festiva de Santa a partir de una carta.
- *
- * Punto de extensión: esta función está desacoplada y es invocada con `await`
- * en `/api/carta`, por lo que puede reemplazarse directamente por una llamada
- * asíncrona a un modelo de IA sin modificar la interfaz del endpoint ni la UI.
- */
-export function generarRespuesta({
+function generarRespuestaRespaldo({
   nombre,
   ciudad,
   carta,
@@ -97,5 +103,97 @@ export function generarRespuesta({
     nombre: nombre.trim(),
     ciudad: ciudad.trim(),
     resumenCarta: resumirCarta(carta),
+  });
+}
+
+let clienteCache: { clave: string; instancia: GoogleGenAI } | null = null;
+
+function obtenerClienteVertexAI(project: string, location: string): GoogleGenAI {
+  const clave = `${project}::${location}`;
+  if (clienteCache?.clave === clave) {
+    return clienteCache.instancia;
+  }
+
+  // Autentica automáticamente mediante ADC / cuenta de servicio en Google Cloud, sin API keys.
+  const instancia = new GoogleGenAI({
+    vertexai: true,
+    project,
+    location,
+  });
+
+  clienteCache = { clave, instancia };
+  return instancia;
+}
+
+/**
+ * Genera una respuesta cálida, ingeniosa y festiva de Santa usando Gemini en Vertex AI
+ * a través del SDK oficial `@google/genai` (autenticado vía ADC / cuenta de servicio).
+ * Si la configuración o la llamada a Vertex AI fallan, recurre a las plantillas locales.
+ */
+export async function generarRespuesta({
+  nombre,
+  ciudad,
+  carta,
+}: ParametrosRespuesta): Promise<string> {
+  const nombreLimpio = nombre.trim();
+  const ciudadLimpia = ciudad.trim();
+  const cartaLimpia = carta.trim();
+
+  const project = process.env.GOOGLE_CLOUD_PROJECT?.trim();
+  const location =
+    process.env.GOOGLE_CLOUD_LOCATION?.trim() || UBICACION_POR_DEFECTO;
+  const model = process.env.GEMINI_MODEL?.trim() || MODELO_POR_DEFECTO;
+
+  if (!project) {
+    console.warn(
+      "[santa] GOOGLE_CLOUD_PROJECT no está configurado; usando plantilla de respaldo."
+    );
+    return generarRespuestaRespaldo({
+      nombre: nombreLimpio,
+      ciudad: ciudadLimpia,
+      carta: cartaLimpia,
+    });
+  }
+
+  try {
+    const ai = obtenerClienteVertexAI(project, location);
+    const respuesta = await ai.models.generateContent({
+      model,
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: `Remitente: ${nombreLimpio}\nCiudad: ${ciudadLimpia}\nCarta:\n${cartaLimpia}`,
+            },
+          ],
+        },
+      ],
+      config: {
+        systemInstruction: INSTRUCCION_SANTA,
+        temperature: 0.8,
+        abortSignal: AbortSignal.timeout(TIMEOUT_VERTEX_MS),
+      },
+    });
+
+    const texto = respuesta.text?.trim();
+    if (texto) {
+      return texto;
+    }
+
+    console.warn(
+      "[santa] Vertex AI devolvió una respuesta vacía; usando plantilla de respaldo."
+    );
+  } catch (error) {
+    console.warn(
+      "[santa] Error consultando Vertex AI; usando plantilla de respaldo.",
+      error instanceof Error ? error.message : error
+    );
+  }
+
+  return generarRespuestaRespaldo({
+    nombre: nombreLimpio,
+    ciudad: ciudadLimpia,
+    carta: cartaLimpia,
   });
 }

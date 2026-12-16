@@ -18,6 +18,7 @@ El proyecto está construido con una arquitectura limpia y desacoplada sobre **N
 | Estilos | Tailwind CSS | `4.3.3` con `@tailwindcss/turbopack` |
 | Tipografías | `next/font/google` | `Plus Jakarta Sans` (interfaz) y `Lora` (encabezados y postal) |
 | Iconografía | SVG propios | Componentes en `src/components/IconosNavidenos.tsx` (sin librerías externas de iconos) |
+| Inteligencia Artificial | `@google/genai` (`^3.9.0`) en modo Vertex AI | Autenticación vía ADC / cuenta de servicio (sin API keys), modelo por defecto `gemini-4-hydrogen` |
 | Backend / API | Next.js Route Handlers | `src/app/api/carta/route.ts` (`GET` y `POST`) |
 | Contenedor / Runtime | Docker multi-etapa + Node.js | `node:22-alpine`, usuario `nextjs`, escucha en `0.0.0.0:8080` |
 | Calidad de código | ESLint (`eslint-config-next`) | `eslint ^10`, `eslint-config-next 16.5.1` |
@@ -84,7 +85,7 @@ correspondencia-santa/
     │   ├── IconosNavidenos.tsx    # SVGs propios (lacre, estampilla, sobre, buzón, copo de nieve)
     │   └── NieveFondo.tsx         # Animación sutil de nieve en el fondo optimizada para móvil y legibilidad
     ├── lib/
-    │   ├── santa.ts               # generarRespuesta({ nombre, ciudad, carta }) con 5 plantillas en español
+    │   ├── santa.ts               # generarRespuesta() vía @google/genai (Vertex AI + ADC) con fallback a 5 plantillas
     │   └── store.ts               # Almacén en memoria (globalThis.__cartasSantaStore, máx. 50 cartas)
     └── types/
         └── carta.ts               # Constante MAX_CARTA_CARACTERES y tipos SolicitudCarta / RegistroCarta
@@ -96,6 +97,15 @@ correspondencia-santa/
 
 ### Requisitos previos
 - **Node.js 22** (o superior compatible) y **npm**.
+- *(Opcional para respuestas con IA en local)* Credenciales ADC de Google Cloud (`gcloud auth application-default login`) y API de Vertex AI habilitada. Si no hay proyecto/credenciales configuradas, la app responde automáticamente usando las plantillas navideñas de respaldo.
+
+### Variables de entorno (Vertex AI)
+```bash
+export GOOGLE_CLOUD_PROJECT="tu-proyecto-gcp"
+export GOOGLE_CLOUD_LOCATION="us-central1"
+export GEMINI_MODEL="gemini-4-hydrogen"
+```
+> No se utilizan API keys (`GEMINI_API_KEY`); el SDK `@google/genai` autentica mediante Application Default Credentials (ADC).
 
 ### Modo desarrollo
 ```bash
@@ -127,12 +137,13 @@ npx tsc --noEmit
 El proyecto incluye un `Dockerfile` multi-etapa (`deps` → `builder` → `runner`) basado en `node:22-alpine` que copia `.next/standalone`, `.next/static` y `public/`, ejecuta con el usuario no privilegiado `nextjs`, expone el puerto `8080` y arranca `node server.js` escuchando en `0.0.0.0:8080`.
 
 ### Opción A: Despliegue directo desde el código fuente (recomendado)
-Con Google Cloud CLI (`gcloud`) autenticado y el proyecto configurado:
+Con Google Cloud CLI (`gcloud`) autenticado, la API `aiplatform.googleapis.com` habilitada y el rol `roles/aiplatform.user` asignado a la cuenta de servicio de Cloud Run:
 ```bash
 gcloud run deploy correspondencia-santa \
   --source . \
   --region us-central1 \
   --port 8080 \
+  --set-env-vars GOOGLE_CLOUD_PROJECT=TU_PROJECT_ID,GOOGLE_CLOUD_LOCATION=us-central1,GEMINI_MODEL=gemini-4-hydrogen \
   --allow-unauthenticated
 ```
 `.gcloudignore` evitará subir `node_modules`, `.next`, `.git` y archivos `.env*`, manteniendo el `Dockerfile` disponible para Cloud Build.
@@ -146,6 +157,7 @@ gcloud run deploy correspondencia-santa \
   --image REGION-docker.pkg.dev/PROJECT_ID/REPO/correspondencia-santa:latest \
   --region REGION \
   --port 8080 \
+  --set-env-vars GOOGLE_CLOUD_PROJECT=PROJECT_ID,GOOGLE_CLOUD_LOCATION=REGION,GEMINI_MODEL=gemini-4-hydrogen \
   --allow-unauthenticated
 ```
 
@@ -153,9 +165,10 @@ gcloud run deploy correspondencia-santa \
 
 ## 7. Decisiones tomadas
 
-1. **Respuestas prediseñadas desacopladas (`src/lib/santa.ts`):**
-   - La función `generarRespuesta({ nombre, ciudad, carta })` selecciona aleatoriamente una de 5 plantillas cálidas en español que incorporan el nombre, la ciudad, un resumen breve de la carta, agradecimiento y menciones a los elfos, a Rodolfo y al trineo.
-   - En `src/app/api/carta/route.ts` se invoca con `await generarRespuesta(...)` aunque hoy sea síncrona, de modo que pueda convertirse en `async` al integrar un modelo de IA sin cambiar la firma ni el resto del backend/frontend.
+1. **Respuestas con Gemini en Vertex AI y respaldo de plantillas (`src/lib/santa.ts`):**
+   - `generarRespuesta({ nombre, ciudad, carta })` es asíncrona y utiliza el SDK oficial `@google/genai` inicializado con `vertexai: true`, `project` (`GOOGLE_CLOUD_PROJECT`) y `location` (`GOOGLE_CLOUD_LOCATION`, por defecto `us-central1`), autenticando únicamente mediante ADC / cuenta de servicio sin API keys.
+   - Usa el modelo definido en `GEMINI_MODEL` (por defecto `gemini-4-hydrogen`) con un `systemInstruction` que instruye a Santa a responder de forma cálida, ingeniosa y festiva, en el mismo idioma de la carta y en un máximo de 3 párrafos.
+   - Si falta `GOOGLE_CLOUD_PROJECT`, fallan las credenciales o la llamada al modelo produce error/timeout (`12 s`) o respuesta vacía, recurre automáticamente a una de las 5 plantillas navideñas en español (`generarRespuestaRespaldo`).
 
 2. **Almacenamiento en memoria (`src/lib/store.ts`):**
    - Las cartas se almacenan en `globalThis.__cartasSantaStore` con un tope de `50` registros (`MAX_CARTAS_EN_MEMORIA`) ordenados del más reciente al más antiguo.
@@ -177,13 +190,9 @@ gcloud run deploy correspondencia-santa \
 
 ## 8. Pendientes
 
-1. **Conectar un modelo de IA para que Santa responda:**
-   - Reemplazar la lógica de plantillas en `generarRespuesta` (`src/lib/santa.ts`) por una llamada `async` a un modelo generativo (por ejemplo, Gemini API) usando variables de entorno gestionadas en Secret Manager / Cloud Run.
-   - Mantener las plantillas actuales como respaldo (*fallback*) ante errores de red, límites de cuota o timeouts, y considerar moderación/filtrado de contenido de entrada y salida.
-
-2. **Guardar las cartas de forma permanente:**
+1. **Guardar las cartas de forma permanente:**
    - Sustituir `src/lib/store.ts` por una capa de persistencia externa (por ejemplo, **Cloud Firestore** o **Cloud SQL / PostgreSQL**) para compartir el buzón entre múltiples instancias de Cloud Run y conservar el historial entre reinicios.
 
-3. **Mejoras operativas y de calidad a futuro:**
+2. **Mejoras operativas y de calidad a futuro:**
    - Añadir pruebas unitarias y de integración (por ejemplo para `generarRespuesta` y `/api/carta`) y pruebas E2E en navegador dentro de CI.
-   - Incorporar paginación en `GET /api/carta` y control de abuso/rate limiting en `POST /api/carta` cuando la aplicación esté expuesta públicamente.
+   - Incorporar paginación en `GET /api/carta`, moderación adicional de contenido y control de abuso/rate limiting en `POST /api/carta` cuando la aplicación esté expuesta públicamente.
