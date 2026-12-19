@@ -19,7 +19,8 @@ El proyecto está construido con una arquitectura limpia y desacoplada sobre **N
 | Tipografías | `next/font/google` | `Plus Jakarta Sans` (interfaz) y `Lora` (encabezados y postal) |
 | Iconografía | SVG propios | Componentes en `src/components/IconosNavidenos.tsx` (sin librerías externas de iconos) |
 | Inteligencia Artificial | `@google/genai` (`^3.9.0`) en modo Vertex AI | Autenticación vía ADC / cuenta de servicio (sin API keys), modelo por defecto `gemini-4-hydrogen` |
-| Backend / API | Next.js Route Handlers | `src/app/api/carta/route.ts` (`GET` y `POST`) |
+| Backend / API | Next.js Route Handlers | `src/app/api/carta/route.ts` (`POST`) y `src/app/api/cartas/route.ts` (`GET`) |
+| Base de datos | `@google-cloud/firestore` | Cloud Firestore en modo Native (colección `cartas`, autenticación vía ADC) |
 | Contenedor / Runtime | Docker multi-etapa + Node.js | `node:22-alpine`, usuario `nextjs`, escucha en `0.0.0.0:8080` |
 | Calidad de código | ESLint (`eslint-config-next`) | `eslint ^10`, `eslint-config-next 16.5.1` |
 
@@ -44,9 +45,9 @@ La interfaz principal (`src/app/page.tsx` → `CorrespondenciaApp`) presenta un 
 - **Vista de postal física:** despliega la respuesta de Santa con borde de correo aéreo, etiqueta `Correo Aéreo • Polo Norte`, destinatario (`nombre — ciudad`), fecha de matasellos, sello de lacre rojo (`SelloLacreSanta`), estampilla del Polo Norte (`EstampillaPoloNorte`), el mensaje completo de Santa en tipografía serif y un recuadro inferior con la carta original enviada.
 
 ### 3.3 Cartas recientes (`BuzonPostal` — pestaña `"Cartas recientes"`)
-- **Carga inicial y actualización:** al montar la aplicación consulta `GET /api/carta`, actualiza la lista inmediatamente tras cada envío exitoso y ofrece un botón **"Actualizar"** para consultar de nuevo el servidor.
-- **Contador en pestaña:** muestra la cantidad actual de cartas almacenadas en memoria.
-- **Inspección rápida:** cada tarjeta lista remitente, ciudad, fecha/hora formateada en español (`es-ES`), extracto de la carta y un botón **"Ver postal"** para abrir su respuesta en la pestaña `"Postal de Santa"`.
+- **Carga inicial y actualización:** al montar la aplicación consulta `GET /api/cartas`, actualiza la lista inmediatamente tras cada envío exitoso y ofrece un botón **"Actualizar"** para consultar de nuevo el servidor (sin polling automático).
+- **Contador en pestaña:** muestra la cantidad actual de cartas recientes devueltas por Firestore (hasta 20).
+- **Inspección rápida:** cada tarjeta lista remitente, ciudad, fecha/hora formateada en español (`es-ES`), extracto de la respuesta y un botón **"Ver postal"** para abrir su respuesta en la pestaña `"Postal de Santa"`.
 
 ### 3.4 Ambiente visual y nieve en el fondo (`NieveFondo`)
 - **Animación sutil y no intrusiva:** el fondo muestra copos de nieve vectoriales en azul escarcha suave (`#6b9ec2`) cayendo suavemente mediante animación CSS pura (`translate3d` y `opacity`), ubicados en una capa fija no interactiva (`pointer-events-none fixed inset-0 z-0`).
@@ -72,8 +73,10 @@ correspondencia-santa/
 └── src/
     ├── app/
     │   ├── api/
-    │   │   └── carta/
-    │   │       └── route.ts       # Endpoints GET y POST /api/carta
+    │   │   ├── carta/
+    │   │   │   └── route.ts       # Endpoint POST /api/carta (genera con Gemini y guarda en Firestore)
+    │   │   └── cartas/
+    │   │       └── route.ts       # Endpoint GET /api/cartas (lee últimas 20 de Firestore)
     │   ├── favicon.ico
     │   ├── globals.css            # Estilos globales Tailwind v4, correo aéreo, papel postal y @keyframes de nieve
     │   ├── layout.tsx             # Layout raíz (lang="es", fuentes Lora y Plus Jakarta Sans)
@@ -85,8 +88,9 @@ correspondencia-santa/
     │   ├── IconosNavidenos.tsx    # SVGs propios (lacre, estampilla, sobre, buzón, copo de nieve)
     │   └── NieveFondo.tsx         # Animación sutil de nieve en el fondo optimizada para móvil y legibilidad
     ├── lib/
+    │   ├── firestore.ts           # Singleton getFirestore() usando ADC y GOOGLE_CLOUD_PROJECT
     │   ├── santa.ts               # generarRespuesta() vía @google/genai (Vertex AI + ADC) con fallback a 5 plantillas
-    │   └── store.ts               # Almacén en memoria (globalThis.__cartasSantaStore, máx. 50 cartas)
+    │   └── store.ts               # Almacén en memoria legado (ya no usado por la API tras migrar a Firestore)
     └── types/
         └── carta.ts               # Constante MAX_CARTA_CARACTERES y tipos SolicitudCarta / RegistroCarta
 ```
@@ -170,9 +174,9 @@ gcloud run deploy correspondencia-santa \
    - Usa el modelo definido en `GEMINI_MODEL` (por defecto `gemini-4-hydrogen`) con un `systemInstruction` que instruye a Santa a responder de forma cálida, ingeniosa y festiva, en el mismo idioma de la carta y en un máximo de 3 párrafos.
    - Si falta `GOOGLE_CLOUD_PROJECT`, fallan las credenciales o la llamada al modelo produce error/timeout (`12 s`) o respuesta vacía, recurre automáticamente a una de las 5 plantillas navideñas en español (`generarRespuestaRespaldo`).
 
-2. **Almacenamiento en memoria (`src/lib/store.ts`):**
-   - Las cartas se almacenan en `globalThis.__cartasSantaStore` con un tope de `50` registros (`MAX_CARTAS_EN_MEMORIA`) ordenados del más reciente al más antiguo.
-   - Usar `globalThis` evita perder datos por recargas HMR en desarrollo local. Como contrapartida en Cloud Run, el historial es efímero por instancia y se reinicia al escalar a cero o redesplegar.
+2. **Persistencia en Cloud Firestore (`src/lib/firestore.ts`, `POST /api/carta` y `GET /api/cartas`):**
+   - Cada carta enviada se guarda en la colección `cartas` de Cloud Firestore (modo Native) con `createdAt: FieldValue.serverTimestamp()`. Si la escritura en Firestore falla, el error se registra en consola y el usuario igual recibe la postal de Santa.
+   - `GET /api/cartas` devuelve las 20 cartas más recientes ordenadas por `createdAt` descendente exponiendo únicamente `id`, `nombre`, `ciudad`, `respuesta` y `createdAt`.
 
 3. **Compatibilidad dinámica con Next.js 16 `cacheComponents` (`src/app/api/carta/route.ts`):**
    - Dado que Next.js 16 habilita `cacheComponents: true`, no se utiliza `export const dynamic = "force-dynamic"`. En su lugar, `GET /api/carta` invoca `await connection()` de `next/server` antes de leer la memoria y devuelve `Cache-Control: no-store`, garantizando que el endpoint sea dinámico (`ƒ`) y nunca devuelva una lista prerenderizada en build.
@@ -190,9 +194,6 @@ gcloud run deploy correspondencia-santa \
 
 ## 8. Pendientes
 
-1. **Guardar las cartas de forma permanente:**
-   - Sustituir `src/lib/store.ts` por una capa de persistencia externa (por ejemplo, **Cloud Firestore** o **Cloud SQL / PostgreSQL**) para compartir el buzón entre múltiples instancias de Cloud Run y conservar el historial entre reinicios.
-
-2. **Mejoras operativas y de calidad a futuro:**
-   - Añadir pruebas unitarias y de integración (por ejemplo para `generarRespuesta` y `/api/carta`) y pruebas E2E en navegador dentro de CI.
-   - Incorporar paginación en `GET /api/carta`, moderación adicional de contenido y control de abuso/rate limiting en `POST /api/carta` cuando la aplicación esté expuesta públicamente.
+1. **Mejoras operativas y de calidad a futuro:**
+   - Añadir pruebas unitarias y de integración (por ejemplo para `generarRespuesta`, `/api/carta` y `/api/cartas`) y pruebas E2E en navegador dentro de CI.
+   - Incorporar paginación en `GET /api/cartas`, moderación adicional de contenido y control de abuso/rate limiting en `POST /api/carta` cuando la aplicación esté expuesta públicamente.

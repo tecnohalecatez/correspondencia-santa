@@ -5,7 +5,11 @@ import { BuzonPostal, type PestanaBuzon } from "@/components/BuzonPostal";
 import { FormularioCarta } from "@/components/FormularioCarta";
 import { IconoCopoNieve } from "@/components/IconosNavidenos";
 import { NieveFondo } from "@/components/NieveFondo";
-import { MAX_CARTA_CARACTERES, type RegistroCarta } from "@/types/carta";
+import {
+  MAX_CARTA_CARACTERES,
+  type CartaReciente,
+  type RegistroCarta,
+} from "@/types/carta";
 
 function esperar(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -21,16 +25,16 @@ export function CorrespondenciaApp() {
   const [pestanaActiva, setPestanaActiva] = useState<PestanaBuzon>("postal");
   const [postalActual, setPostalActual] = useState<RegistroCarta | null>(null);
 
-  const [cartasRecientes, setCartasRecientes] = useState<RegistroCarta[]>([]);
+  const [cartasRecientes, setCartasRecientes] = useState<CartaReciente[]>([]);
   const [cargandoRecientes, setCargandoRecientes] = useState(true);
   const [errorRecientes, setErrorRecientes] = useState<string | null>(null);
 
   const obtenerRecientes = useCallback(async () => {
-    const respuesta = await fetch("/api/carta", { cache: "no-store" });
+    const respuesta = await fetch("/api/cartas", { cache: "no-store" });
     if (!respuesta.ok) {
       throw new Error("No fue posible consultar las cartas recientes.");
     }
-    const datos = (await respuesta.json()) as { cartas?: RegistroCarta[] };
+    const datos = (await respuesta.json()) as { cartas?: CartaReciente[] };
     return Array.isArray(datos.cartas) ? datos.cartas : [];
   }, []);
 
@@ -141,8 +145,14 @@ export function CorrespondenciaApp() {
       const nuevaPostal = datos.carta;
       setPostalActual(nuevaPostal);
       setCartasRecientes((previas) => [
-        nuevaPostal,
-        ...previas.filter((item) => item.id !== nuevaPostal.id),
+        {
+          id: nuevaPostal.id,
+          nombre: nuevaPostal.nombre,
+          ciudad: nuevaPostal.ciudad,
+          respuesta: nuevaPostal.respuesta,
+          createdAt: nuevaPostal.createdAt,
+        },
+        ...previas.filter((item) => item.id !== nuevaPostal.id).slice(0, 19),
       ]);
       setCarta("");
     } catch {
@@ -154,7 +164,7 @@ export function CorrespondenciaApp() {
     }
   }
 
-  function manejarSeleccionCarta(seleccionada: RegistroCarta) {
+  function manejarSeleccionCarta(seleccionada: CartaReciente) {
     setPostalActual(seleccionada);
     setPestanaActiva("postal");
   }

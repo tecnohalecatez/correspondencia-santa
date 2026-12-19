@@ -6,8 +6,19 @@ export interface SolicitudCarta {
   carta: string;
 }
 
-export interface RegistroCarta extends SolicitudCarta {
+export interface CartaReciente {
   id: string;
+  nombre: string;
+  ciudad: string;
   respuesta: string;
-  creadaEn: string;
+  createdAt: string | null;
+}
+
+export interface RegistroCarta {
+  id: string;
+  nombre: string;
+  ciudad: string;
+  respuesta: string;
+  createdAt: string | null;
+  carta?: string;
 }

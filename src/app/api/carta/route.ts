@@ -1,25 +1,11 @@
-import { NextResponse, connection } from "next/server";
+import { FieldValue } from "@google-cloud/firestore";
+import { NextResponse } from "next/server";
+import { getFirestore } from "@/lib/firestore";
 import { generarRespuesta } from "@/lib/santa";
-import { agregarCarta, obtenerCartasRecientes } from "@/lib/store";
 import { MAX_CARTA_CARACTERES, type RegistroCarta } from "@/types/carta";
 
 function leerCampoTexto(valor: unknown): string {
   return typeof valor === "string" ? valor.trim() : "";
-}
-
-export async function GET() {
-  await connection();
-  const cartas = obtenerCartasRecientes();
-
-  return NextResponse.json(
-    { cartas },
-    {
-      status: 200,
-      headers: {
-        "Cache-Control": "no-store",
-      },
-    }
-  );
 }
 
 export async function POST(request: Request) {
@@ -78,16 +64,36 @@ export async function POST(request: Request) {
 
   const respuesta = await generarRespuesta({ nombre, ciudad, carta });
 
-  const registro: RegistroCarta = {
-    id: crypto.randomUUID(),
-    nombre,
-    ciudad,
-    carta,
-    respuesta,
-    creadaEn: new Date().toISOString(),
-  };
+  const nombreNormalizado = (nombre || "Anónimo").trim().slice(0, 80);
+  const ciudadNormalizada = (ciudad || "Algún lugar del mundo")
+    .trim()
+    .slice(0, 80);
+  const cartaNormalizada = carta.trim().slice(0, MAX_CARTA_CARACTERES);
 
-  agregarCarta(registro);
+  let id = crypto.randomUUID();
+
+  try {
+    const db = getFirestore();
+    const docRef = await db.collection("cartas").add({
+      nombre: nombreNormalizado,
+      ciudad: ciudadNormalizada,
+      carta: cartaNormalizada,
+      respuesta,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    id = docRef.id;
+  } catch (dbError) {
+    console.error("No se pudo guardar la carta en Firestore:", dbError);
+  }
+
+  const registro: RegistroCarta = {
+    id,
+    nombre: nombreNormalizado,
+    ciudad: ciudadNormalizada,
+    carta: cartaNormalizada,
+    respuesta,
+    createdAt: new Date().toISOString(),
+  };
 
   return NextResponse.json({ carta: registro }, { status: 201 });
 }

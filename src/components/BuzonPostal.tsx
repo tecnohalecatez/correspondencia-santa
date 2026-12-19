@@ -6,7 +6,7 @@ import {
   IconoCopoNieve,
   SelloLacreSanta,
 } from "@/components/IconosNavidenos";
-import type { RegistroCarta } from "@/types/carta";
+import type { CartaReciente, RegistroCarta } from "@/types/carta";
 
 export type PestanaBuzon = "postal" | "recientes";
 
@@ -15,14 +15,18 @@ interface BuzonPostalProps {
   onCambiarPestana: (pestana: PestanaBuzon) => void;
   enviando: boolean;
   postalActual: RegistroCarta | null;
-  cartasRecientes: RegistroCarta[];
+  cartasRecientes: CartaReciente[];
   cargandoRecientes: boolean;
   errorRecientes: string | null;
   onRecargarRecientes: () => void;
-  onSeleccionarCarta: (carta: RegistroCarta) => void;
+  onSeleccionarCarta: (carta: CartaReciente) => void;
 }
 
-function formatearFecha(iso: string): string {
+function formatearFecha(iso: string | null): string {
+  if (!iso) {
+    return "Recién llegada";
+  }
+
   const fecha = new Date(iso);
   if (Number.isNaN(fecha.getTime())) {
     return "Hoy";
@@ -154,7 +158,7 @@ export function BuzonPostal({
                       </span>
                     </p>
                     <p className="text-xs text-[#78716c]">
-                      Matasellos: {formatearFecha(postalActual.creadaEn)}
+                      Matasellos: {formatearFecha(postalActual.createdAt)}
                     </p>
                   </div>
 
@@ -168,14 +172,16 @@ export function BuzonPostal({
                   {postalActual.respuesta}
                 </div>
 
-                <div className="mt-6 rounded-xl border border-[#eadbc8] bg-[#faf4ec]/80 p-3.5">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#14532d]">
-                    Tu carta enviada
-                  </p>
-                  <p className="mt-1 text-sm italic leading-relaxed text-[#44403c]">
-                    “{postalActual.carta}”
-                  </p>
-                </div>
+                {postalActual.carta ? (
+                  <div className="mt-6 rounded-xl border border-[#eadbc8] bg-[#faf4ec]/80 p-3.5">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#14532d]">
+                      Tu carta enviada
+                    </p>
+                    <p className="mt-1 text-sm italic leading-relaxed text-[#44403c]">
+                      “{postalActual.carta}”
+                    </p>
+                  </div>
+                ) : null}
               </div>
             </article>
           ) : (
@@ -257,7 +263,7 @@ export function BuzonPostal({
                             </span>
                           </p>
                           <p className="text-xs text-[#78716c]">
-                            {formatearFecha(item.creadaEn)}
+                            {formatearFecha(item.createdAt)}
                           </p>
                         </div>
                         <button
@@ -269,7 +275,7 @@ export function BuzonPostal({
                         </button>
                       </div>
                       <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-[#44403c]">
-                        {item.carta}
+                        {item.respuesta}
                       </p>
                     </li>
                   );
